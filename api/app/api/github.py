@@ -133,7 +133,13 @@ async def commit_and_push_to_github(
             repo = Repo.clone_from(repo_url_with_token, temp_path)
             
             # Copy project files to repository
-            project_path = Path(f"./projects/{project_id}")
+            projects_base = Path("./projects").resolve()
+            project_path = (projects_base / project_id).resolve()
+
+            # Validate that the project path is within the projects directory (prevent path traversal)
+            if not project_path.is_relative_to(projects_base):
+                raise HTTPException(status_code=400, detail="Invalid project ID")
+
             if project_path.exists():
                 # Copy all files from project to repo
                 for item in project_path.rglob("*"):
