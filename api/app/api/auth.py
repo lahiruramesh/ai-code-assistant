@@ -3,6 +3,7 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 import httpx
 import uuid
+import secrets
 from typing import Optional
 from ..database.models import UserCreate, VercelConnection
 from ..database.service import DatabaseService
@@ -13,6 +14,11 @@ from ..config import (
     GITHUB_CLIENT_SECRET,
     WEB_URL
 )
+
+
+def generate_session_token() -> str:
+    """Generate a secure session token"""
+    return secrets.token_urlsafe(32)
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 db_service = DatabaseService()
@@ -92,7 +98,11 @@ async def google_callback(request: GoogleCallbackRequest):
             user = existing_user
         else:
             user = await db_service.create_user(user_create)
-        
+
+        # Generate and store a session token for authenticated API access
+        session_token = generate_session_token()
+        await db_service.update_user_session_token(user.id, session_token)
+
         return {
             "user": {
                 "id": user.id,
@@ -100,7 +110,7 @@ async def google_callback(request: GoogleCallbackRequest):
                 "name": user.name,
                 "avatar_url": user.avatar_url
             },
-            "access_token": access_token
+            "session_token": session_token
         }
 
 @router.get("/github/login")
