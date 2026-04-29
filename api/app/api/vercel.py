@@ -1,22 +1,22 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 import httpx
 import os
 from typing import Optional, Dict, Any
-from ..database.models import VercelDeployment, VercelDeploymentRecord
+from ..database.models import VercelDeployment, VercelDeploymentRecord, User
 from ..database.service import DatabaseService
+from .dependencies import get_current_user
 
 router = APIRouter(prefix="/vercel", tags=["vercel"])
 db_service = DatabaseService()
 
 @router.post("/deployments")
 async def create_vercel_deployment(
-    user_id: str,
     project_id: str,
-    deployment_data: VercelDeployment
+    deployment_data: VercelDeployment,
+    current_user: User = Depends(get_current_user)
 ):
     """Create a new Vercel deployment from GitHub repository"""
-    user = await db_service.get_user_by_id(user_id)
-    if not user or not user.vercel_token:
+    if not current_user.vercel_token:
         raise HTTPException(status_code=400, detail="Vercel not connected")
     
     # Get project details
@@ -47,13 +47,13 @@ async def create_vercel_deployment(
         }
         
         headers = {
-            "Authorization": f"Bearer {user.vercel_token}",
+            "Authorization": f"Bearer {current_user.vercel_token}",
             "Content-Type": "application/json"
         }
-        
-        if user.vercel_team_id:
-            headers["X-Vercel-Team-Id"] = user.vercel_team_id
-        
+
+        if current_user.vercel_team_id:
+            headers["X-Vercel-Team-Id"] = current_user.vercel_team_id
+
         # Create project on Vercel
         create_project_response = await client.post(
             "https://api.vercel.com/v9/projects",
@@ -91,7 +91,7 @@ async def create_vercel_deployment(
         # Save deployment info to database
         vercel_deployment = VercelDeploymentRecord(
             id=f"vrc_{deployment_info['id']}",
-            user_id=user_id,
+            user_id=current_user.id,
             project_id=project_id,
             deployment_id=deployment_info["id"],
             deployment_url=f"https://{deployment_info['url']}",
@@ -110,20 +110,22 @@ async def create_vercel_deployment(
         }
 
 @router.get("/deployments")
-async def list_vercel_deployments(user_id: str, project_id: Optional[str] = None):
+async def list_vercel_deployments(
+    project_id: Optional[str] = None,
+    current_user: User = Depends(get_current_user)
+):
     """List user's Vercel deployments"""
-    user = await db_service.get_user_by_id(user_id)
-    if not user or not user.vercel_token:
+    if not current_user.vercel_token:
         raise HTTPException(status_code=400, detail="Vercel not connected")
-    
+
     async with httpx.AsyncClient() as client:
         headers = {
-            "Authorization": f"Bearer {user.vercel_token}",
+            "Authorization": f"Bearer {current_user.vercel_token}",
             "Content-Type": "application/json"
         }
-        
-        if user.vercel_team_id:
-            headers["X-Vercel-Team-Id"] = user.vercel_team_id
+
+        if current_user.vercel_team_id:
+            headers["X-Vercel-Team-Id"] = current_user.vercel_team_id
         
         response = await client.get(
             "https://api.vercel.com/v6/deployments",
@@ -159,20 +161,22 @@ async def list_vercel_deployments(user_id: str, project_id: Optional[str] = None
         return deployments
 
 @router.get("/deployments/{deployment_id}")
-async def get_vercel_deployment(user_id: str, deployment_id: str):
+async def get_vercel_deployment(
+    deployment_id: str,
+    current_user: User = Depends(get_current_user)
+):
     """Get specific Vercel deployment details"""
-    user = await db_service.get_user_by_id(user_id)
-    if not user or not user.vercel_token:
+    if not current_user.vercel_token:
         raise HTTPException(status_code=400, detail="Vercel not connected")
-    
+
     async with httpx.AsyncClient() as client:
         headers = {
-            "Authorization": f"Bearer {user.vercel_token}",
+            "Authorization": f"Bearer {current_user.vercel_token}",
             "Content-Type": "application/json"
         }
-        
-        if user.vercel_team_id:
-            headers["X-Vercel-Team-Id"] = user.vercel_team_id
+
+        if current_user.vercel_team_id:
+            headers["X-Vercel-Team-Id"] = current_user.vercel_team_id
         
         response = await client.get(
             f"https://api.vercel.com/v13/deployments/{deployment_id}",
@@ -196,10 +200,12 @@ async def get_vercel_deployment(user_id: str, deployment_id: str):
         }
 
 @router.post("/deployments/{deployment_id}/redeploy")
-async def redeploy_vercel_deployment(user_id: str, deployment_id: str):
+async def redeploy_vercel_deployment(
+    deployment_id: str,
+    current_user: User = Depends(get_current_user)
+):
     """Redeploy a Vercel deployment"""
-    user = await db_service.get_user_by_id(user_id)
-    if not user or not user.vercel_token:
+    if not current_user.vercel_token:
         raise HTTPException(status_code=400, detail="Vercel not connected")
     
     # Get deployment info from database
@@ -216,13 +222,13 @@ async def redeploy_vercel_deployment(user_id: str, deployment_id: str):
     
     async with httpx.AsyncClient() as client:
         headers = {
-            "Authorization": f"Bearer {user.vercel_token}",
+            "Authorization": f"Bearer {current_user.vercel_token}",
             "Content-Type": "application/json"
         }
-        
-        if user.vercel_team_id:
-            headers["X-Vercel-Team-Id"] = user.vercel_team_id
-        
+
+        if current_user.vercel_team_id:
+            headers["X-Vercel-Team-Id"] = current_user.vercel_team_id
+
         # Trigger new deployment
         deploy_response = await client.post(
             f"https://api.vercel.com/v13/deployments",
@@ -257,20 +263,22 @@ async def redeploy_vercel_deployment(user_id: str, deployment_id: str):
         }
 
 @router.delete("/deployments/{deployment_id}")
-async def delete_vercel_deployment(user_id: str, deployment_id: str):
+async def delete_vercel_deployment(
+    deployment_id: str,
+    current_user: User = Depends(get_current_user)
+):
     """Delete a Vercel deployment"""
-    user = await db_service.get_user_by_id(user_id)
-    if not user or not user.vercel_token:
+    if not current_user.vercel_token:
         raise HTTPException(status_code=400, detail="Vercel not connected")
-    
+
     async with httpx.AsyncClient() as client:
         headers = {
-            "Authorization": f"Bearer {user.vercel_token}",
+            "Authorization": f"Bearer {current_user.vercel_token}",
             "Content-Type": "application/json"
         }
-        
-        if user.vercel_team_id:
-            headers["X-Vercel-Team-Id"] = user.vercel_team_id
+
+        if current_user.vercel_team_id:
+            headers["X-Vercel-Team-Id"] = current_user.vercel_team_id
         
         response = await client.delete(
             f"https://api.vercel.com/v13/deployments/{deployment_id}",

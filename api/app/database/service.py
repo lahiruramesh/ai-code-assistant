@@ -67,10 +67,17 @@ class DatabaseService:
                 github_token TEXT,
                 vercel_token TEXT,
                 vercel_team_id TEXT,
+                session_token TEXT,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+        # Add session_token column if it doesn't exist (migration)
+        try:
+            cursor.execute("ALTER TABLE users ADD COLUMN session_token TEXT")
+        except:
+            pass  # Column might already exist
         
         # GitHub repositories table
         cursor.execute("""
@@ -158,9 +165,32 @@ class DatabaseService:
                 id=result[0], email=result[1], name=result[2], avatar_url=result[3],
                 google_id=result[4], github_username=result[5], github_token=result[6],
                 vercel_token=result[7], vercel_team_id=result[8],
-                created_at=result[9], updated_at=result[10]
+                created_at=result[10], updated_at=result[11]
             )
         return None
+
+    async def get_user_by_session_token(self, session_token: str) -> Optional[User]:
+        """Look up a user by their session token for authentication"""
+        query = "SELECT * FROM users WHERE session_token = ?"
+        result = self.conn.execute(query, [session_token]).fetchone()
+        if result:
+            return User(
+                id=result[0], email=result[1], name=result[2], avatar_url=result[3],
+                google_id=result[4], github_username=result[5], github_token=result[6],
+                vercel_token=result[7], vercel_team_id=result[8],
+                created_at=result[10], updated_at=result[11]
+            )
+        return None
+
+    async def update_user_session_token(self, user_id: str, session_token: str):
+        """Update user's session token"""
+        query = """
+        UPDATE users
+        SET session_token = ?, updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+        """
+        self.conn.execute(query, [session_token, user_id])
+        self.conn.commit()
     
     async def update_user_github(self, user_id: str, github_username: str, github_token: str):
         query = """
